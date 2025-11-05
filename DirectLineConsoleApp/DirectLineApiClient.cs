@@ -1,191 +1,106 @@
-using Newtonsoft.Json;
-using System.Net.Http.Headers;
-using System.Text;
+using Microsoft.Bot.Connector.DirectLine;
 
 namespace DirectLineConsoleApp
 {
     /// <summary>
-    /// Client for interacting with DirectLine API based on the plugin patterns
+    /// Simplified client for interacting with DirectLine API using Microsoft's official client library
     /// </summary>
     public class DirectLineApiClient : IDisposable
     {
-        private readonly HttpClient _httpClient;
+        private readonly DirectLineClient _client;
         private readonly DirectLineSettings _settings;
+        private Conversation? _conversation;
 
         public DirectLineApiClient(DirectLineSettings settings)
         {
             _settings = settings;
-            _httpClient = new HttpClient();
+            _client = new DirectLineClient(_settings.Secret);
         }
 
         /// <summary>
-        /// Generates a DirectLine token using the secret (based on GenerateDirectLineTokenFromSecretAsync from plugin)
+        /// Starts a conversation using the official DirectLine client library
         /// </summary>
-        /// <returns>The token response as JSON string</returns>
-        public async Task<string> GenerateTokenAsync()
+        /// <returns>The conversation object</returns>
+        public async Task<Conversation> StartConversationAsync()
         {
             try
             {
-                Console.WriteLine("🔑 Generating DirectLine token...");
-                _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _settings.Secret);
-                
-                HttpResponseMessage response = await _httpClient.PostAsync(
-                    $"{_settings.BotFrameworkUri}/v3/directline/tokens/generate", null);
-
-                if (response.IsSuccessStatusCode)
-                {
-                    string tokenResponse = await response.Content.ReadAsStringAsync();
-                    Console.WriteLine("✅ Token generated successfully");
-                    return tokenResponse;
-                }
-                
-                string errorResponse = await response.Content.ReadAsStringAsync();
-                return $"Error: {response.StatusCode} - {response.ReasonPhrase}\\nResponse:\\n{errorResponse}";
+                Console.WriteLine("🔑 Starting DirectLine conversation...");
+                _conversation = await _client.Conversations.StartConversationAsync();
+                Console.WriteLine($"✅ Conversation started successfully - ID: {_conversation.ConversationId}");
+                return _conversation;
             }
             catch (Exception ex)
             {
-                return $"Exception: {ex.Message}";
+                throw new InvalidOperationException($"Failed to start conversation: {ex.Message}", ex);
             }
         }
 
         /// <summary>
-        /// Initiates a conversation (based on InitiateConversationAsync from plugin)
+        /// Sends a message to the bot using the official DirectLine client library
         /// </summary>
-        /// <param name="token">DirectLine token</param>
-        /// <returns>Conversation response as JSON string</returns>
-        public async Task<string> StartConversationAsync(string token)
+        /// <param name="message">Message text to send</param>
+        /// <returns>ResourceResponse containing the activity ID</returns>
+        public async Task<ResourceResponse> SendMessageAsync(string message)
         {
             try
             {
-                Console.WriteLine("💬 Starting conversation...");
-                _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-                
-                HttpResponseMessage response = await _httpClient.PostAsync(
-                    $"{_settings.BotFrameworkUri}/v3/directline/conversations", null);
+                if (_conversation == null)
+                    throw new InvalidOperationException("No active conversation. Call StartConversationAsync first.");
 
-                if (response.IsSuccessStatusCode)
-                {
-                    string conversationResponse = await response.Content.ReadAsStringAsync();
-                    Console.WriteLine("✅ Conversation started successfully");
-                    return conversationResponse;
-                }
-                
-                string errorResponse = await response.Content.ReadAsStringAsync();
-                return $"Error: {response.StatusCode} - {response.ReasonPhrase}\\nResponse:\\n{errorResponse}";
-            }
-            catch (Exception ex)
-            {
-                return $"Exception: {ex.Message}";
-            }
-        }
-
-        /// <summary>
-        /// Sends a message to the bot (based on SendMessageOrEventAsync from plugin)
-        /// </summary>
-        /// <param name="token">DirectLine token</param>
-        /// <param name="conversationId">Conversation ID</param>
-        /// <param name="message">Message to send</param>
-        /// <returns>Send message response as JSON string</returns>
-        public async Task<string> SendMessageAsync(string token, string conversationId, string message)
-        {
-            try
-            {
                 Console.WriteLine($"📤 Sending message: '{message}'");
-                _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-                // Create the message payload
-                var messagePayload = new
+                var activity = new Activity
                 {
-                    type = "message",
-                    from = new
-                    {
-                        id = "DirectLineConsoleApp",
-                        name = "Console User"
-                    },
-                    text = message
+                    Type = ActivityTypes.Message,
+                    From = new ChannelAccount { Id = "DirectLineConsoleApp", Name = "Console User" },
+                    Text = message
                 };
 
-                string body = JsonConvert.SerializeObject(messagePayload);
-                StringContent content = new StringContent(body, Encoding.UTF8, "application/json");
-
-                HttpResponseMessage response = await _httpClient.PostAsync(
-                    $"{_settings.BotFrameworkUri}/v3/directline/conversations/{conversationId}/activities",
-                    content);
-
-                if (response.IsSuccessStatusCode)
-                {
-                    string sendResponse = await response.Content.ReadAsStringAsync();
-                    Console.WriteLine("✅ Message sent successfully");
-                    return sendResponse;
-                }
-                
-                string errorResponse = await response.Content.ReadAsStringAsync();
-                return $"Error: {response.StatusCode} - {response.ReasonPhrase}\\nResponse:\\n{errorResponse}";
+                var response = await _client.Conversations.PostActivityAsync(_conversation.ConversationId, activity);
+                Console.WriteLine("✅ Message sent successfully");
+                return response;
             }
             catch (Exception ex)
             {
-                return $"Exception: {ex.Message}";
+                throw new InvalidOperationException($"Failed to send message: {ex.Message}", ex);
             }
         }
 
         /// <summary>
-        /// Gets responses from the bot (based on GetResponseAsync from plugin)
+        /// Gets responses from the bot using the official DirectLine client library
         /// </summary>
-        /// <param name="token">DirectLine token</param>
-        /// <param name="conversationId">Conversation ID</param>
-        /// <returns>Bot responses as JSON string</returns>
-        public async Task<string> GetResponsesAsync(string token, string conversationId)
+        /// <param name="watermark">Optional watermark for retrieving new activities</param>
+        /// <returns>ActivitySet containing bot responses</returns>
+        public async Task<ActivitySet> GetResponsesAsync(string? watermark = null)
         {
             try
             {
+                if (_conversation == null)
+                    throw new InvalidOperationException("No active conversation. Call StartConversationAsync first.");
+
                 Console.WriteLine("📥 Getting bot responses...");
-                _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-
-                HttpResponseMessage response = await _httpClient.GetAsync(
-                    $"{_settings.BotFrameworkUri}/v3/directline/conversations/{conversationId}/activities");
-
-                if (response.IsSuccessStatusCode)
-                {
-                    string botResponse = await response.Content.ReadAsStringAsync();
-                    Console.WriteLine("✅ Responses received successfully");
-                    return botResponse;
-                }
-                
-                string errorResponse = await response.Content.ReadAsStringAsync();
-                return $"Error: {response.StatusCode} - {response.ReasonPhrase}\\nResponse:\\n{errorResponse}";
+                var activitySet = await _client.Conversations.GetActivitiesAsync(_conversation.ConversationId, watermark);
+                Console.WriteLine("✅ Responses received successfully");
+                return activitySet;
             }
             catch (Exception ex)
             {
-                return $"Exception: {ex.Message}";
+                throw new InvalidOperationException($"Failed to get responses: {ex.Message}", ex);
             }
         }
 
+        /// <summary>
+        /// Gets the current conversation ID
+        /// </summary>
+        public string? ConversationId => _conversation?.ConversationId;
+
+        /// <summary>
+        /// Disposes the DirectLine client
+        /// </summary>
         public void Dispose()
         {
-            _httpClient?.Dispose();
+            _client?.Dispose();
         }
-    }
-
-    /// <summary>
-    /// Response models for DirectLine API (simplified versions)
-    /// </summary>
-    public class TokenResponse
-    {
-        public string? conversationId { get; set; }
-        public string? token { get; set; }
-        public int expires_in { get; set; }
-    }
-
-    public class ConversationResponse
-    {
-        public string? conversationId { get; set; }
-        public string? token { get; set; }
-        public int expires_in { get; set; }
-    }
-
-    public class ActivityResponse
-    {
-        public string? activities { get; set; }
-        public string? watermark { get; set; }
     }
 }

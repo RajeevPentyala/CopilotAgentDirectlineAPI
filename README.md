@@ -1,6 +1,6 @@
 # Copilot Studio DirectLine API Console Application
 
-A C# console application that demonstrates how to integrate with Microsoft Copilot Studio agents using the DirectLine API. This project provides a complete example of external bot communication, allowing you to programmatically interact with Copilot Studio agents from custom applications.
+A C# console application that demonstrates how to integrate with Microsoft Copilot Studio agents using the official Microsoft DirectLine client library. This project provides a complete example of external bot communication, allowing you to programmatically interact with Copilot Studio agents from custom applications.
 
 ## 🤖 What is DirectLine?
 
@@ -8,13 +8,14 @@ A C# console application that demonstrates how to integrate with Microsoft Copil
 
 ## 🚀 Features
 
-- **DirectLine API Integration** - Complete implementation of DirectLine API communication
-- **Token Management** - Secure authentication using DirectLine secrets
-- **Conversation Handling** - Start conversations and manage message flow
+- **Official Microsoft Library** - Built using Microsoft's `Microsoft.Bot.Connector.DirectLine` package
+- **Clean Architecture** - Simple, maintainable code with built-in error handling
+- **Type-Safe Operations** - Strongly-typed `Activity` objects with IntelliSense support
+- **Automatic Authentication** - Built-in token management and refresh
 - **Interactive Chat** - Console-based chat interface with your Copilot Studio agent
-- **Response Parsing** - Handles various response formats including text and rich content
-- **Error Handling** - Comprehensive error handling and retry logic
-- **Async Operations** - Non-blocking HTTP operations for better performance
+- **Rich Content Support** - Handles text, attachments, adaptive cards, and suggested actions
+- **Robust Error Handling** - Comprehensive retry logic and exception management
+- **Async Operations** - Non-blocking operations for optimal performance
 
 ## 🛠️ Prerequisites
 
@@ -24,7 +25,8 @@ A C# console application that demonstrates how to integrate with Microsoft Copil
 
 ## 📦 Dependencies
 
-- `Newtonsoft.Json` - JSON serialization/deserialization
+- `Microsoft.Bot.Connector.DirectLine` - Official Microsoft DirectLine client library
+- `Microsoft.Rest.ClientRuntime` - REST client runtime (auto-installed)
 - `Microsoft.Extensions.Configuration` - Configuration management
 - `Microsoft.Extensions.Configuration.Json` - JSON configuration provider
 - `Microsoft.Extensions.Configuration.Binder` - Configuration binding
@@ -39,23 +41,29 @@ A C# console application that demonstrates how to integrate with Microsoft Copil
    cd CopilotAgentDirectlineAPI
    ```
 
-2. **Create your configuration file**
+2. **Restore NuGet packages**
    ```bash
    # Navigate to the DirectLineConsoleApp directory
    cd DirectLineConsoleApp
    
+   # Restore packages (includes Microsoft.Bot.Connector.DirectLine)
+   dotnet restore
+   ```
+
+3. **Create your configuration file**
+   ```bash
    # Copy the template to create your actual config file
    copy appsettings.template.json appsettings.json
    ```
 
-3. **Get your DirectLine secret from Copilot Studio**
+4. **Get your DirectLine secret from Copilot Studio**
    - Open your Copilot Studio agent
    - Go to **Settings** > **Security** > **Web channel security**
    - Copy either **Secret 1** or **Secret 2**
    
    📖 **Reference**: [Configure DirectLine channel in Copilot Studio](https://docs.microsoft.com/en-us/microsoft-copilot-studio/publication-connect-bot-to-custom-application)
 
-4. **Configure your DirectLine secret**
+5. **Configure your DirectLine secret**
    - Open the newly created `appsettings.json` file
    - Replace `YOUR_DIRECTLINE_SECRET_HERE` with your actual DirectLine secret from Copilot Studio
    ```json
@@ -90,14 +98,8 @@ dotnet run
 🔧 Bot Framework URI: https://directline.botframework.com
 🔑 Secret configured: E7zYvyyq...
 
-🔑 Generating DirectLine token...
-✅ Token generated successfully
-🎫 Token: ABC123DEF456...
-⏰ Expires in: 1800 seconds
-
-💬 Starting conversation...
-✅ Conversation started successfully
-💬 Conversation ID: 12345-67890-abcdef
+🔑 Starting DirectLine conversation...
+✅ Conversation started successfully - ID: 12345-67890-abcdef
 
 🎯 Chat Session Started!
 Type your questions (or 'quit' to exit):
@@ -137,26 +139,38 @@ DirectLineConsoleApp/
 ## 🎯 Key Components
 
 ### DirectLineApiClient
-- `GenerateTokenAsync()` - Gets DirectLine token using secret
-- `StartConversationAsync()` - Initiates conversation with bot
-- `SendMessageAsync()` - Sends messages to the bot
-- `GetResponsesAsync()` - Retrieves bot responses
+- `StartConversationAsync()` - Initiates a new conversation with your Copilot Studio agent
+- `SendMessageAsync()` - Sends messages using strongly-typed Activity objects
+- `GetResponsesAsync()` - Retrieves bot responses with watermark support for efficient polling
+- Automatic token management and authentication handling
 
 ### Program.cs
-- Configuration loading and validation
-- Interactive chat loop
-- Response parsing and display
-- Error handling and logging
+- Configuration loading and validation from appsettings.json
+- Interactive chat loop with intelligent retry logic
+- Response parsing for text, attachments, cards, and suggested actions
+- Comprehensive error handling and user-friendly display
 
 ## 🔄 DirectLine API Flow
 
-1. **Authentication** - Use DirectLine secret to get token
-2. **Start Conversation** - Create conversation session
-3. **Send Message** - Post user message to conversation
-4. **Poll for Responses** - Retrieve bot responses
-5. **Parse Responses** - Extract and display bot messages
+1. **Initialize Client** - Create DirectLineClient with your secret
+2. **Start Conversation** - Begin a conversation session with your agent
+3. **Send Messages** - Post messages using Activity objects
+4. **Poll for Responses** - Retrieve bot responses with watermark support
+5. **Parse Responses** - Process structured responses including text, cards, and attachments
 
-## 🚀 Next Steps
+> **Benefits**: Automatic token management, built-in retry logic, and strongly-typed operations!
+
+## 💡 Why DirectLine?
+
+DirectLine provides several advantages for integrating with Copilot Studio:
+
+- **Platform Independent** - Works with any programming language that can make HTTP calls
+- **Secure Communication** - Uses tokens and HTTPS for secure data transmission
+- **Rich Message Types** - Supports text, cards, attachments, and interactive elements
+- **Scalable** - Handle multiple concurrent conversations
+- **Flexible Integration** - Embed AI capabilities into existing applications and workflows
+
+## �🚀 Next Steps
 
 This project provides a foundation for more advanced scenarios:
 

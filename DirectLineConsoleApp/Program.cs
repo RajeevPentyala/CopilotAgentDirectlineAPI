@@ -1,5 +1,5 @@
 ﻿using Microsoft.Extensions.Configuration;
-using Newtonsoft.Json;
+using Microsoft.Bot.Connector.DirectLine;
 
 namespace DirectLineConsoleApp
 {
@@ -30,45 +30,13 @@ namespace DirectLineConsoleApp
                 // Step 2: Initialize DirectLine API Client
                 using var client = new DirectLineApiClient(settings);
 
-                // Step 3: Generate DirectLine Token
-                string tokenResponse = await client.GenerateTokenAsync();
-                if (tokenResponse.StartsWith("Error") || tokenResponse.StartsWith("Exception"))
-                {
-                    Console.WriteLine($"❌ Token generation failed: {tokenResponse}");
-                    return;
-                }
-
-                var tokenData = JsonConvert.DeserializeObject<TokenResponse>(tokenResponse);
-                if (tokenData?.token == null)
-                {
-                    Console.WriteLine($"❌ Invalid token response: {tokenResponse}");
-                    return;
-                }
-
-                Console.WriteLine($"🎫 Token: {tokenData.token.Substring(0, 20)}...");
-                Console.WriteLine($"⏰ Expires in: {tokenData.expires_in} seconds");
+                // Step 3: Start Conversation (Token generation is handled internally)
+                var conversation = await client.StartConversationAsync();
+                Console.WriteLine($"💬 Conversation ID: {conversation.ConversationId}");
                 Console.WriteLine();
 
-                // Step 4: Start Conversation
-                string conversationResponse = await client.StartConversationAsync(tokenData.token);
-                if (conversationResponse.StartsWith("Error") || conversationResponse.StartsWith("Exception"))
-                {
-                    Console.WriteLine($"❌ Conversation creation failed: {conversationResponse}");
-                    return;
-                }
-
-                var conversationData = JsonConvert.DeserializeObject<ConversationResponse>(conversationResponse);
-                if (conversationData?.conversationId == null)
-                {
-                    Console.WriteLine($"❌ Invalid conversation response: {conversationResponse}");
-                    return;
-                }
-
-                Console.WriteLine($"💬 Conversation ID: {conversationData.conversationId}");
-                Console.WriteLine();
-
-                // Step 5: Interactive chat loop
-                await RunChatLoop(client, tokenData.token, conversationData.conversationId);
+                // Step 4: Interactive chat loop
+                await RunChatLoop(client);
             }
             catch (Exception ex)
             {
@@ -84,7 +52,7 @@ namespace DirectLineConsoleApp
         /// <summary>
         /// Runs an interactive chat loop with the Copilot Studio agent
         /// </summary>
-        private static async Task RunChatLoop(DirectLineApiClient client, string token, string conversationId)
+        private static async Task RunChatLoop(DirectLineApiClient client)
         {
             Console.WriteLine("🎯 Chat Session Started!");
             Console.WriteLine("Type your questions (or 'quit' to exit):");
@@ -102,60 +70,49 @@ namespace DirectLineConsoleApp
                     break;
                 }
 
-                // Send message to bot
-                string sendResponse = await client.SendMessageAsync(token, conversationId, userInput);
-                if (sendResponse.StartsWith("Error") || sendResponse.StartsWith("Exception"))
+                try
                 {
-                    Console.WriteLine($"❌ Failed to send message: {sendResponse}");
-                    continue;
-                }
+                    // Send message to bot
+                    await client.SendMessageAsync(userInput);
 
-                // Wait and poll for bot responses (Copilot Studio may take time to respond)
-                Console.WriteLine("⏳ Waiting for bot response...");
-                bool gotResponse = false;
-                
-                for (int attempt = 1; attempt <= 5; attempt++)
-                {
-                    await Task.Delay(2000 * attempt); // Increasing delay: 2s, 4s, 6s, 8s, 10s
+                    // Wait and poll for bot responses (Copilot Studio may take time to respond)
+                    Console.WriteLine("⏳ Waiting for bot response...");
+                    bool gotResponse = false;
+                    string? lastWatermark = null;
                     
-                    string botResponse = await client.GetResponsesAsync(token, conversationId);
-                    if (botResponse.StartsWith("Error") || botResponse.StartsWith("Exception"))
+                    for (int attempt = 1; attempt <= 5; attempt++)
                     {
-                        Console.WriteLine($"❌ Failed to get response (attempt {attempt}): {botResponse}");
-                        continue;
-                    }
-
-                    // Check if we got new activities beyond our own message
-                    dynamic? response = JsonConvert.DeserializeObject(botResponse);
-                    if (response?.activities != null)
-                    {
-                        bool foundNewBotMessage = false;
-                        foreach (var activity in response.activities)
-                        {
-                            if (activity.from?.id != "DirectLineConsoleApp" && activity.type == "message")
-                            {
-                                foundNewBotMessage = true;
-                                break;
-                            }
-                        }
+                        await Task.Delay(2000 * attempt); // Increasing delay: 2s, 4s, 6s, 8s, 10s
                         
-                        if (foundNewBotMessage)
+                        var activitySet = await client.GetResponsesAsync(lastWatermark);
+                        lastWatermark = activitySet.Watermark;
+
+                        // Check if we got new bot messages
+                        var botActivities = activitySet.Activities?
+                            .Where(a => a.From?.Id != "DirectLineConsoleApp" && a.Type == ActivityTypes.Message)
+                            .ToList();
+
+                        if (botActivities?.Any() == true)
                         {
-                            DisplayBotResponses(botResponse);
+                            DisplayBotResponses(botActivities);
                             gotResponse = true;
                             break;
                         }
+                        
+                        if (attempt < 5)
+                        {
+                            Console.WriteLine($"⏳ Still waiting... (attempt {attempt}/5)");
+                        }
                     }
                     
-                    if (attempt < 5)
+                    if (!gotResponse)
                     {
-                        Console.WriteLine($"⏳ Still waiting... (attempt {attempt}/5)");
+                        Console.WriteLine("⚠️ No response received after 5 attempts. The bot might still be processing.");
                     }
                 }
-                
-                if (!gotResponse)
+                catch (Exception ex)
                 {
-                    Console.WriteLine("⚠️ No response received after 5 attempts. The bot might still be processing.");
+                    Console.WriteLine($"❌ Error during conversation: {ex.Message}");
                 }
                 
                 Console.WriteLine();
@@ -165,79 +122,61 @@ namespace DirectLineConsoleApp
         /// <summary>
         /// Displays bot responses in a user-friendly format
         /// </summary>
-        private static void DisplayBotResponses(string responseJson)
+        private static void DisplayBotResponses(IList<Activity> activities)
         {
             try
             {
-                dynamic? response = JsonConvert.DeserializeObject(responseJson);
                 bool foundBotResponse = false;
 
-                if (response?.activities != null)
+                foreach (var activity in activities)
                 {
-                    foreach (var activity in response.activities)
+                    // Check for text content
+                    if (!string.IsNullOrEmpty(activity.Text))
                     {
-                        // Only show bot messages (not user messages)
-                        if (activity.from?.id != "DirectLineConsoleApp" && activity.type == "message")
+                        Console.WriteLine($"🤖 Bot: {activity.Text}");
+                        foundBotResponse = true;
+                    }
+                    
+                    // Check for attachments or rich content
+                    if (activity.Attachments?.Any() == true)
+                    {
+                        foreach (var attachment in activity.Attachments)
                         {
-                            string botText = activity.text ?? "";
-                            
-                            // Check for text content
-                            if (!string.IsNullOrEmpty(botText))
+                            if (attachment.ContentType == "application/vnd.microsoft.card.adaptive")
                             {
-                                Console.WriteLine($"🤖 Bot: {botText}");
+                                // For adaptive cards, we could parse the JSON content
+                                // For simplicity, just show that there's card content
+                                Console.WriteLine($"🤖 Bot: [Adaptive Card content - {attachment.Name ?? "Card"}]");
                                 foundBotResponse = true;
                             }
-                            
-                            // Check for attachments or rich content
-                            if (activity.attachments != null)
+                            else if (!string.IsNullOrEmpty(attachment.ContentUrl))
                             {
-                                foreach (var attachment in activity.attachments)
-                                {
-                                    if (attachment.contentType == "application/vnd.microsoft.card.adaptive" && 
-                                        attachment.content != null)
-                                    {
-                                        // Try to extract text from adaptive cards
-                                        var cardContent = attachment.content;
-                                        if (cardContent.body != null)
-                                        {
-                                            foreach (var bodyItem in cardContent.body)
-                                            {
-                                                if (bodyItem.type == "TextBlock" && bodyItem.text != null)
-                                                {
-                                                    Console.WriteLine($"🤖 Bot: {bodyItem.text}");
-                                                    foundBotResponse = true;
-                                                }
-                                            }
-                                        }
-                                    }
-                                    else if (attachment.content?.text != null)
-                                    {
-                                        Console.WriteLine($"🤖 Bot: {attachment.content.text}");
-                                        foundBotResponse = true;
-                                    }
-                                }
-                            }
-                            
-                            // Check for channelData with text
-                            if (activity.channelData?.text != null)
-                            {
-                                Console.WriteLine($"🤖 Bot: {activity.channelData.text}");
+                                Console.WriteLine($"🤖 Bot: [Attachment: {attachment.Name ?? attachment.ContentType}]");
                                 foundBotResponse = true;
                             }
                         }
+                    }
+                    
+                    // Check for suggested actions
+                    if (activity.SuggestedActions?.Actions?.Any() == true)
+                    {
+                        Console.WriteLine("🤖 Bot suggested actions:");
+                        foreach (var action in activity.SuggestedActions.Actions)
+                        {
+                            Console.WriteLine($"   • {action.Title}");
+                        }
+                        foundBotResponse = true;
                     }
                 }
 
                 if (!foundBotResponse)
                 {
-                    Console.WriteLine("🤖 Bot: (Processing... try asking again or check the raw response below)");
-                    Console.WriteLine($"📋 Raw Response Debug: {responseJson.Substring(0, Math.Min(500, responseJson.Length))}...");
+                    Console.WriteLine("🤖 Bot: (Processing... the bot might still be thinking)");
                 }
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"❌ Error parsing bot response: {ex.Message}");
-                Console.WriteLine($"📋 Raw response for debugging: {responseJson}");
+                Console.WriteLine($"❌ Error displaying bot response: {ex.Message}");
             }
         }
 
